@@ -1,17 +1,18 @@
 package chat;
 
 /**
- * One stored chat message, exactly as it is sent to clients (see docs/protocol.md).
- * Gson turns this record into JSON using these field names.
+ * One stored chat message, exactly as it is sent to clients.
+ * Gson converts this record into JSON using these field names.
  *
- * @param type       "chat" (Student 2 adds "group_chat")
- * @param id         unique id created by the sender's client; used to detect duplicates
+ * @param type       "chat" for individual messages, "group_chat" for group messages
+ * @param id         unique ID created by the sender's client
  * @param from       sender's username
- * @param to         recipient's username
+ * @param to         recipient's username; null for group messages
  * @param text       message text
- * @param sentAt     sender's clock when sent (ms), may be null
- * @param seq        number given by the server when stored; used for ordering and offline sync
- * @param serverTime server's clock when stored (ms)
+ * @param sentAt     sender's timestamp (ms), may be null
+ * @param seq        server-generated sequence number
+ * @param serverTime server's timestamp when stored (ms)
+ * @param groupId    group ID; null for individual messages
  */
 public record ChatMessage(
         String type,
@@ -21,5 +22,6 @@ public record ChatMessage(
         String text,
         Long sentAt,
         long seq,
-        long serverTime) {
+        long serverTime,
+        Long groupId) {
 }

@@ -1,5 +1,5 @@
 package chat;
-
+import com.google.gson.JsonArray;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -164,8 +164,9 @@ public final class ChatServer extends WebSocketServer {
             case "chat" -> handleChat(conn, msg);
             case "logout" -> handleLogout(conn);
             // Group chat is added by Student 2.
-            case "group_create", "group_chat" ->
-                    sendError(conn, "INVALID_MESSAGE", "Group chat is not implemented yet", null);
+            case "group_create" -> handleGroupCreate(conn, msg);
+            case "group_chat" -> handleGroupChat(conn, msg);
+            
             default -> sendError(conn, "INVALID_MESSAGE", "Unknown type: " + type, null);
         }
     }
@@ -237,7 +238,187 @@ public final class ChatServer extends WebSocketServer {
             for (WebSocket target : targets) send(target, message);
         }
     }
+    private void handleGroupCreate(WebSocket conn, JsonObject msg) {
 
+    // Validate request ID
+    String id = getString(msg, "id");
+    if (id == null || id.isEmpty() || id.length() > 100) {
+        sendError(conn, "INVALID_MESSAGE", "Missing or invalid field: id", null);
+        return;
+    }
+
+    // Validate group name
+    String name = getString(msg, "name");
+    if (name == null || name.trim().isEmpty() || name.length() > 50) {
+        sendError(conn, "INVALID_MESSAGE",
+                "Group name must contain 1-50 characters", id);
+        return;
+    }
+    name = name.trim();
+
+    // Validate members array
+    JsonElement membersElement = msg.get("members");
+
+    if (membersElement == null || !membersElement.isJsonArray()) {
+        sendError(conn, "INVALID_MESSAGE",
+                "Members must be an array of usernames", id);
+        return;
+    }
+
+    JsonArray membersArray = membersElement.getAsJsonArray();
+    Set<String> members = new LinkedHashSet<>();
+
+    for (JsonElement element : membersArray) {
+
+        if (!element.isJsonPrimitive()
+                || !element.getAsJsonPrimitive().isString()) {
+            sendError(conn, "INVALID_MESSAGE",
+                    "Every group member must be a username", id);
+            return;
+        }
+
+        String member = element.getAsString();
+
+        if (!USERNAME_PATTERN.matcher(member).matches()) {
+            sendError(conn, "INVALID_MESSAGE",
+                    "Invalid username in group members: " + member, id);
+            return;
+        }
+
+        member = member.toLowerCase();
+
+        if (!store.userExists(member)) {
+            sendError(conn, "UNKNOWN_USER",
+                    "No user named " + member, id);
+            return;
+        }
+
+        members.add(member);
+    }
+
+    String creator = usernameOf(conn);
+
+    // Create group. The store automatically adds the creator.
+    Store.CreateGroupResult result =
+            store.createGroup(id, name, creator, new ArrayList<>(members));
+
+    Store.GroupInfo group = result.group();
+
+    // A repeated request must not expose a group to a non-member.
+    if (!store.isGroupMember(group.groupId(), creator)) {
+        sendError(conn, "INVALID_MESSAGE",
+                "This group creation request ID is already in use", id);
+        return;
+    }
+
+    Map<String, Object> response = json(
+            "type", "group_created",
+            "groupId", group.groupId(),
+            "name", group.name(),
+            "members", group.members()
+    );
+
+    if (result.isNew()) {
+        // Notify every online device belonging to every group member.
+        Set<WebSocket> targets = new LinkedHashSet<>();
+
+        for (String member : group.members()) {
+            targets.addAll(socketsOf(member));
+        }
+
+        for (WebSocket target : targets) {
+            send(target, response);
+        }
+
+        System.out.println("Group created: " + group.name()
+                + " (ID: " + group.groupId() + ")");
+    } else {
+        // The client retried an earlier request. Reply only to that client.
+        send(conn, response);
+    }
+}
+
+private void handleGroupChat(WebSocket conn, JsonObject msg) {
+
+    // Validate message ID
+    String id = getString(msg, "id");
+    if (id == null || id.isEmpty() || id.length() > 100) {
+        sendError(conn, "INVALID_MESSAGE", "Missing or invalid field: id", null);
+        return;
+    }
+
+    // Validate group ID
+    Long groupId = getLong(msg, "groupId");
+    if (groupId == null || groupId <= 0) {
+        sendError(conn, "INVALID_MESSAGE", "Invalid groupId", id);
+        return;
+    }
+
+    String from = usernameOf(conn);
+
+    // Only group members can send messages to that group.
+    if (!store.isGroupMember(groupId, from)) {
+        sendError(conn, "NOT_GROUP_MEMBER",
+                "You are not a member of this group", id);
+        return;
+    }
+
+    // Validate message text
+    String text = getString(msg, "text");
+    if (text == null || text.isEmpty() || text.length() > MAX_TEXT_LENGTH) {
+        sendError(conn, "INVALID_MESSAGE",
+                "Text must be 1-" + MAX_TEXT_LENGTH + " characters", id);
+        return;
+    }
+
+    // Save message and detect duplicates.
+    Store.SaveResult result = store.saveGroupMessage(
+            id,
+            from,
+            groupId,
+            text,
+            getLong(msg, "sentAt")
+    );
+
+    ChatMessage message = result.message();
+
+    // Always acknowledge, including duplicate requests.
+    send(conn, json(
+            "type", "ack",
+            "id", message.id(),
+            "seq", message.seq(),
+            "serverTime", message.serverTime()
+    ));
+
+    // Deliver only the first time this message ID is received.
+    if (result.isNew()) {
+
+        Store.GroupInfo group = null;
+
+        for (Store.GroupInfo candidate : store.getGroupsFor(from)) {
+            if (candidate.groupId() == groupId) {
+                group = candidate;
+                break;
+            }
+        }
+
+        if (group == null) return;
+
+        // Deliver to all online group members and their devices.
+        Set<WebSocket> targets = new LinkedHashSet<>();
+
+        for (String member : group.members()) {
+            targets.addAll(socketsOf(member));
+        }
+
+        // The sender's current connection already has the message locally.
+        targets.remove(conn);
+
+        for (WebSocket target : targets) {
+            send(target, message);
+        }
+    }
+}
     private void handleLogout(WebSocket conn) {
         removeSocket(conn);
         conn.setAttachment(null);
@@ -261,8 +442,22 @@ public final class ChatServer extends WebSocketServer {
             if (!name.equals(username)) users.add(json("username", name, "online", online.containsKey(name)));
         }
 
-        // groups: added by Student 2
-        send(conn, json("type", "auth_ok", "username", username, "users", users, "groups", List.of()));
+List<Map<String, Object>> groups = new ArrayList<>();
+
+for (Store.GroupInfo group : store.getGroupsFor(username)) {
+    groups.add(json(
+            "groupId", group.groupId(),
+            "name", group.name(),
+            "members", group.members()
+    ));
+}
+
+send(conn, json(
+        "type", "auth_ok",
+        "username", username,
+        "users", users,
+        "groups", groups
+));
         sendHistory(conn, lastSeq);
 
         if (wasOffline) broadcastPresence(username, true);
