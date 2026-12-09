@@ -1,0 +1,13 @@
+# Build output
+target/
+
+# The chat database holds user accounts and messages: never commit it
+chat.db
+chat.db-wal
+chat.db-shm
+*.db
+
+# IDE files
+.idea/
+*.iml
+.vscode/

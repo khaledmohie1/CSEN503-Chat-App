@@ -6,6 +6,7 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.Collections;
 
 /**
@@ -31,8 +32,8 @@ public class Main {
             System.exit(1);
         }
 
-        // Temporary in-memory storage. Student 3 replaces this line with the SQLite store.
-        Store store = new MemoryStore();
+        // Permanent storage in an SQLite file (see openStore for the options).
+        Store store = openStore();
 
         StaticFileServer httpServer = new StaticFileServer(HTTP_PORT, clientDir);
         httpServer.start();
@@ -51,8 +52,29 @@ public class Main {
                 Thread.currentThread().interrupt();
             }
             httpServer.stop();
+            store.close(); // closes the database file cleanly
             System.out.println("Server stopped.");
         }));
+    }
+
+    /**
+     * Chooses the storage:
+     * <ul>
+     *   <li>default: SQLite file "chat.db" in the project root (data survives restarts)</li>
+     *   <li>-Ddb=other.db: use a different database file</li>
+     *   <li>-Dstore=memory: keep everything in memory, nothing saved (used for the
+     *       "with vs without database" performance comparison)</li>
+     * </ul>
+     * Example: mvn compile exec:java -Dstore=memory
+     */
+    private static Store openStore() throws SQLException {
+        if ("memory".equals(System.getProperty("store"))) {
+            System.out.println("Storage: in memory (nothing is saved)");
+            return new MemoryStore();
+        }
+        String file = System.getProperty("db", "chat.db");
+        System.out.println("Storage: SQLite database " + file);
+        return new SqliteStore(file);
     }
 
     /** Prints the laptop's IPv4 addresses, so we know what to open on the phones. */
