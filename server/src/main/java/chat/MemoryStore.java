@@ -2,189 +2,134 @@ package chat;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Storage kept in memory. Everything is lost when the server restarts, and passwords are NOT
+ * hashed here. Kept for tests and for the "with vs without database" performance comparison
+ * (start the server with -Dstore=memory). The real storage is {@link SqliteStore}.
+ *
+ * All methods are synchronized, so several threads can use the store safely at the same time.
+ */
 public class MemoryStore implements Store {
 
-    private final Map<String, String> passwords = new HashMap<>();
-
-    private final List<ChatMessage> messages = new ArrayList<>();
-    private final Map<String, ChatMessage> messagesById = new HashMap<>();
-
-    private final Map<Long, GroupInfo> groups = new LinkedHashMap<>();
-    private final Map<String, GroupInfo> groupsByRequestId = new HashMap<>();
-
+    private final Map<String, String> passwords = new HashMap<>();         // username -> password
+    private final List<ChatMessage> messages = new ArrayList<>();          // all messages, in seq order
+    private final Map<String, ChatMessage> messagesById = new HashMap<>(); // id -> message (duplicate check)
+    private final Map<Long, Group> groups = new HashMap<>();               // groupId -> group
+    private final Map<String, Long> groupIdsByCreateId = new HashMap<>();  // create id -> groupId
     private long nextSeq = 1;
     private long nextGroupId = 1;
 
+    private static String normalize(String username) {
+        return username.toLowerCase(Locale.ROOT);
+    }
+
+    // ---------------------------------------------------------------- users
+
     @Override
     public synchronized boolean createUser(String username, String password) {
-        if (passwords.containsKey(username)) return false;
-
-        passwords.put(username, password);
+        String name = normalize(username);
+        if (passwords.containsKey(name)) return false;
+        passwords.put(name, password);
         return true;
     }
 
     @Override
     public synchronized boolean checkPassword(String username, String password) {
-        String stored = passwords.get(username);
+        String stored = passwords.get(normalize(username));
         return stored != null && stored.equals(password);
     }
 
     @Override
     public synchronized boolean userExists(String username) {
-        return passwords.containsKey(username);
+        return passwords.containsKey(normalize(username));
     }
 
     @Override
     public synchronized List<String> listUsernames() {
-        return new ArrayList<>(passwords.keySet());
+        List<String> names = new ArrayList<>(passwords.keySet());
+        names.sort(null);
+        return names;
+    }
+
+    // ------------------------------------------------------------- messages
+
+    @Override
+    public synchronized SaveResult saveMessage(String type, String id, String from, String to,
+                                               String text, Long sentAt) {
+        return store(type, id, normalize(from), normalize(to), null, text, sentAt);
     }
 
     @Override
-    public synchronized SaveResult saveMessage(
-            String type,
-            String id,
-            String from,
-            String to,
-            String text,
-            Long sentAt) {
+    public synchronized SaveResult saveGroupMessage(String id, String from, long groupId,
+                                                    String text, Long sentAt) {
+        return store("group_chat", id, normalize(from), null, groupId, text, sentAt);
+    }
 
+    private SaveResult store(String type, String id, String from, String to, Long groupId,
+                             String text, Long sentAt) {
         ChatMessage existing = messagesById.get(id);
+        if (existing != null) return new SaveResult(false, existing);
 
-        if (existing != null) {
-            return new SaveResult(false, existing);
-        }
-
-        ChatMessage stored = new ChatMessage(
-                type,
-                id,
-                from,
-                to,
-                text,
-                sentAt,
-                nextSeq++,
-                System.currentTimeMillis(),
-                null
-        );
-
+        ChatMessage stored = new ChatMessage(type, id, from, to, groupId, text, sentAt,
+                nextSeq++, System.currentTimeMillis());
         messages.add(stored);
         messagesById.put(id, stored);
-
         return new SaveResult(true, stored);
     }
 
     @Override
-    public synchronized SaveResult saveGroupMessage(
-            String id,
-            String from,
-            long groupId,
-            String text,
-            Long sentAt) {
-
-        ChatMessage existing = messagesById.get(id);
-
-        if (existing != null) {
-            return new SaveResult(false, existing);
+    public synchronized List<ChatMessage> getMessagesFor(String username, long afterSeq) {
+        String name = normalize(username);
+        List<ChatMessage> result = new ArrayList<>();
+        for (ChatMessage m : messages) {
+            if (m.seq() <= afterSeq) continue;
+            boolean mine = m.from().equals(name) || name.equals(m.to());
+            boolean inMyGroup = m.groupId() != null && groups.get(m.groupId()).members().contains(name);
+            if (mine || inMyGroup) result.add(m);
         }
-
-        ChatMessage stored = new ChatMessage(
-                "group_chat",
-                id,
-                from,
-                null,
-                text,
-                sentAt,
-                nextSeq++,
-                System.currentTimeMillis(),
-                groupId
-        );
-
-        messages.add(stored);
-        messagesById.put(id, stored);
-
-        return new SaveResult(true, stored);
-    }
-
-    @Override
-    public synchronized CreateGroupResult createGroup(
-            String id,
-            String name,
-            String creator,
-            List<String> members) {
-
-        GroupInfo existing = groupsByRequestId.get(id);
-
-        if (existing != null) {
-            return new CreateGroupResult(false, existing);
-        }
-
-        Set<String> uniqueMembers = new LinkedHashSet<>(members);
-        uniqueMembers.add(creator);
-
-        GroupInfo group = new GroupInfo(
-                nextGroupId++,
-                name,
-                new ArrayList<>(uniqueMembers)
-        );
-
-        groups.put(group.groupId(), group);
-        groupsByRequestId.put(id, group);
-
-        return new CreateGroupResult(true, group);
-    }
-
-    @Override
-    public synchronized List<GroupInfo> getGroupsFor(String username) {
-        List<GroupInfo> result = new ArrayList<>();
-
-        for (GroupInfo group : groups.values()) {
-            if (group.members().contains(username)) {
-                result.add(group);
-            }
-        }
-
         return result;
     }
 
-    @Override
-    public synchronized boolean isGroupMember(long groupId, String username) {
-        GroupInfo group = groups.get(groupId);
+    // --------------------------------------------------------------- groups
 
-        return group != null && group.members().contains(username);
+    @Override
+    public synchronized GroupResult createGroup(String createId, String creator, String name,
+                                                List<String> members) {
+        Long existingId = groupIdsByCreateId.get(createId);
+        if (existingId != null) return new GroupResult(false, groups.get(existingId));
+
+        Set<String> all = new LinkedHashSet<>();
+        all.add(normalize(creator));
+        for (String member : members) all.add(normalize(member));
+        for (String member : all) {
+            if (!passwords.containsKey(member)) throw new IllegalArgumentException("Unknown user: " + member);
+        }
+
+        Group group = new Group(nextGroupId++, name, List.copyOf(all));
+        groups.put(group.groupId(), group);
+        groupIdsByCreateId.put(createId, group.groupId());
+        return new GroupResult(true, group);
     }
 
     @Override
-    public synchronized List<ChatMessage> getMessagesFor(
-            String username,
-            long afterSeq) {
+    public synchronized Group getGroup(long groupId) {
+        return groups.get(groupId);
+    }
 
-        List<ChatMessage> result = new ArrayList<>();
-
-        for (ChatMessage message : messages) {
-
-            if (message.seq() <= afterSeq) {
-                continue;
-            }
-
-            // Individual message
-            if (message.groupId() == null) {
-                if (message.from().equals(username)
-                        || username.equals(message.to())) {
-                    result.add(message);
-                }
-            }
-
-            // Group message
-            else if (isGroupMember(message.groupId(), username)) {
-                result.add(message);
-            }
+    @Override
+    public synchronized List<Group> getGroupsFor(String username) {
+        String name = normalize(username);
+        List<Group> result = new ArrayList<>();
+        for (Group group : groups.values()) {
+            if (group.members().contains(name)) result.add(group);
         }
-
+        result.sort((a, b) -> Long.compare(a.groupId(), b.groupId()));
         return result;
     }
 }

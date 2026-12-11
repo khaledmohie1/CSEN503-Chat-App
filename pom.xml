@@ -17,9 +17,11 @@
   <version>1.0</version>
   <packaging>jar</packaging>
 
+  
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <protobuf.version>4.33.2</protobuf.version>
   </properties>
 
   <dependencies>
@@ -41,11 +43,24 @@
       <artifactId>slf4j-simple</artifactId>
       <version>2.0.17</version>
     </dependency>
+    <!-- Protocol Buffers added by student 4-->
+    <dependency>
+        <groupId>com.google.protobuf</groupId>
+        <artifactId>protobuf-java</artifactId>
+        <version>4.33.2</version>
+    </dependency>
   </dependencies>
 
   <build>
     <sourceDirectory>server/src/main/java</sourceDirectory>
     <finalName>chat-server</finalName>
+    <extensions>
+      <extension>
+        <groupId>kr.motd.maven</groupId>
+        <artifactId>os-maven-plugin</artifactId>
+        <version>1.7.1</version>
+      </extension>
+    </extensions>
     <plugins>
       <!-- mvn compile exec:java  -> runs chat.Main -->
       <plugin>
@@ -55,6 +70,29 @@
         <configuration>
           <mainClass>chat.Main</mainClass>
         </configuration>
+      </plugin>
+
+      <!-- Generate Java classes from .proto files by student4 -->
+      <plugin>
+          <groupId>org.xolstice.maven.plugins</groupId>
+          <artifactId>protobuf-maven-plugin</artifactId>
+          <version>0.6.1</version>
+
+          <configuration>
+              <protoSourceRoot>${project.basedir}/proto</protoSourceRoot>
+
+              <protocArtifact>
+                  com.google.protobuf:protoc:${protobuf.version}:exe:${os.detected.classifier}
+              </protocArtifact>
+          </configuration>
+
+          <executions>
+              <execution>
+                  <goals>
+                      <goal>compile</goal>
+                  </goals>
+              </execution>
+          </executions>
       </plugin>
       <!-- mvn package  -> target/chat-server.jar containing the code and all libraries -->
       <plugin>

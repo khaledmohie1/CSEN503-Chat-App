@@ -14,7 +14,7 @@ package chat;
  * @param serverTime server's timestamp when stored (ms)
  * @param groupId    group ID; null for individual messages
  */
-public record ChatMessage(
+public record ChatMessage( //student 4 added protocolUsed
         String type,
         String id,
         String from,
@@ -23,5 +23,6 @@ public record ChatMessage(
         Long sentAt,
         long seq,
         long serverTime,
-        Long groupId) {
+        Long groupId,
+        ProtocolType protocolUsed  ) {
 }
