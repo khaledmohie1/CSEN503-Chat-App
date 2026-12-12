@@ -9,6 +9,9 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.Collections;
 
+import chat.metrics.ServerMetrics;
+import chat.metrics.StatsHandler;
+
 /**
  * Entry point. Starts two servers on the laptop:
  * <ul>
@@ -35,14 +38,19 @@ public class Main {
         // Permanent storage in an SQLite file (see openStore for the options).
         Store store = openStore();
 
+        // Live statistics, shared by the chat server (which counts) and /api/stats (which shows them).
+        ServerMetrics metrics = new ServerMetrics();
+
         StaticFileServer httpServer = new StaticFileServer(HTTP_PORT, clientDir);
+        httpServer.getHttpServer().createContext("/api/stats", new StatsHandler(metrics));
         httpServer.start();
 
-        ChatServer chatServer = new ChatServer(WS_PORT, store);
+        ChatServer chatServer = new ChatServer(WS_PORT, store, metrics);
         chatServer.start(); // runs on its own thread
 
         System.out.println("HTTP server running on port " + HTTP_PORT);
         printAddresses();
+        System.out.println("Live statistics: http://<laptop-ip>:" + HTTP_PORT + "/stats.html");
 
         // On Ctrl+C: close all connections cleanly before the program exits.
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

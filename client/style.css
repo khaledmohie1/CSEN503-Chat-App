@@ -230,3 +230,28 @@ button:disabled {
         transform: translateX(0);
     }
 }
+/* Protocol choice (Student 4) */
+.protocol-choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    font-weight: 600;
+}
+
+.protocol-choice select {
+    flex: 1;
+    padding: 10px;
+    border: 1px solid #ccc;
+    border-radius: 7px;
+    font-size: 15px;
+}
+
+.protocol-badge {
+    margin: 0 8px;
+    padding: 3px 8px;
+    border-radius: 10px;
+    background-color: #dbeafe;
+    color: #1e40af;
+    font-size: 12px;
+}

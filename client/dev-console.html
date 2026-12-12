@@ -4,6 +4,7 @@
   A developer tool for testing the server (Student 1). NOT the real chat UI (that is Student 2's index.html).
   Open http://<laptop-ip>:3000/dev-console.html on a phone or browser, log in, send messages,
   and see every raw JSON message the server sends back.
+  Add ?protocol=binary to the address to test Protocol B: messages are shown decoded, with their size.
 -->
 <html lang="en">
 <head>
@@ -33,10 +34,15 @@
 
   <div id="log"></div>
 
+  <script src="binary-protocol.js"></script>
   <script>
+    // Protocol A (json, default) or B (binary), from the page address: dev-console.html?protocol=binary
+    const protocol = new URLSearchParams(location.search).get('protocol') === 'binary' ? 'binary' : 'json';
+
     // Connect back to the laptop this page was loaded from (never a hard-coded IP).
     // The page comes from port 3000 (HTTP); the chat WebSocket is on port 3001.
-    const ws = new WebSocket(`ws://${location.hostname}:3001`);
+    const ws = new WebSocket(`ws://${location.hostname}:3001/?protocol=${protocol}`);
+    ws.binaryType = 'arraybuffer';
     const $ = (id) => document.getElementById(id);
     let lastSeq = 0;
     let lastChat = null;
@@ -49,8 +55,10 @@
     }
 
     function send(obj) {
-      ws.send(JSON.stringify(obj));
-      log('→ ' + JSON.stringify(obj), 'out');
+      const data = protocol === 'binary' ? BinaryProtocol.encode(obj) : JSON.stringify(obj);
+      ws.send(data);
+      const size = protocol === 'binary' ? data.length : new TextEncoder().encode(data).length;
+      log('→ ' + JSON.stringify(obj) + '  [' + size + ' bytes]', 'out');
     }
 
     // id format from docs/protocol.md: <username>-<timestamp>-<random 6 chars>
@@ -58,13 +66,15 @@
       return `${$('username').value}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     }
 
-    ws.onopen = () => { $('status').textContent = '(connected)'; };
+    ws.onopen = () => { $('status').textContent = '(connected, Protocol ' + (protocol === 'binary' ? 'B: binary)' : 'A: JSON)'); };
     ws.onclose = () => { $('status').textContent = '(disconnected — reload)'; };
     ws.onmessage = (event) => {
-      const msg = JSON.parse(event.data);
+      const binary = typeof event.data !== 'string';
+      const msg = binary ? BinaryProtocol.decode(event.data) : JSON.parse(event.data);
+      const size = binary ? event.data.byteLength : new TextEncoder().encode(event.data).length;
       if (msg.seq) lastSeq = Math.max(lastSeq, msg.seq);
       if (msg.type === 'history') msg.messages.forEach((m) => { lastSeq = Math.max(lastSeq, m.seq); });
-      log('← ' + event.data, 'in');
+      log('← ' + JSON.stringify(msg) + '  [' + size + ' bytes]', 'in');
     };
 
     const credentials = () => ({ username: $('username').value, password: $('password').value });

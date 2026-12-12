@@ -15,6 +15,9 @@ const groupsById = new Map();
 
 let lastSeq = 0;
 
+// Protocol A ("json") or Protocol B ("binary"), chosen on the login screen.
+let selectedProtocol = loadProtocolChoice();
+
 const ACK_TIMEOUT = 3000;
 const MAX_RETRIES = 5;
 
@@ -33,11 +36,15 @@ function connectToServer() {
         return;
     }
 
-    const serverURL = `ws://${location.hostname}:3001`;
+    // The protocol is chosen in the address; the server remembers it for this connection.
+    const serverURL = `ws://${location.hostname}:3001/?protocol=${selectedProtocol}`;
 
     console.log("Connecting to:", serverURL);
 
     socket = new WebSocket(serverURL);
+
+    // Protocol B messages arrive as binary frames; receive them as ArrayBuffers.
+    socket.binaryType = "arraybuffer";
 
     socket.onopen = function () {
 
@@ -58,7 +65,10 @@ function connectToServer() {
 
         try {
 
-            const message = JSON.parse(event.data);
+            // Text frame = Protocol A (JSON), binary frame = Protocol B.
+            const message = typeof event.data === "string"
+                ? JSON.parse(event.data)
+                : BinaryProtocol.decode(event.data);
 
             console.log("Message received:", message);
 
@@ -99,6 +109,8 @@ function connectToServer() {
 
 document.addEventListener("DOMContentLoaded", function () {
 
+    setupProtocolChoice();
+
     connectToServer();
 
     setupAuthenticationForms();
@@ -123,7 +135,11 @@ function sendToServer(data) {
         return false;
     }
 
-    socket.send(JSON.stringify(data));
+    if (selectedProtocol === "binary") {
+        socket.send(BinaryProtocol.encode(data));
+    } else {
+        socket.send(JSON.stringify(data));
+    }
 
     console.log("Message sent:", data);
 
@@ -275,6 +291,9 @@ function handleAuthenticationSuccess(message) {
 
     document.getElementById("current-username").textContent =
         currentUser;
+
+    document.getElementById("current-protocol").textContent =
+        selectedProtocol === "binary" ? "Protocol B" : "Protocol A";
 
     renderContacts(message.users || []);
 
@@ -1114,4 +1133,45 @@ function showNotification(message, title = "Something went wrong") {
     setTimeout(function () {
         notification.remove();
     }, 4000);
+}
+
+
+/* =====================================
+   Protocol choice (Student 4)
+===================================== */
+
+function loadProtocolChoice() {
+
+    try {
+        return localStorage.getItem("chatProtocol") === "binary" ? "binary" : "json";
+    } catch (error) {
+        return "json";
+    }
+}
+
+function setupProtocolChoice() {
+
+    const select = document.getElementById("protocol-select");
+
+    select.value = selectedProtocol;
+
+    select.addEventListener("change", function () {
+
+        selectedProtocol = select.value;
+
+        try {
+            localStorage.setItem("chatProtocol", selectedProtocol);
+        } catch (error) {
+            // Storage unavailable: the choice still applies until the page is reloaded.
+        }
+
+        // Reconnect so the server knows the new protocol.
+        if (socket) {
+            socket.onclose = null;
+            socket.close();
+            socket = null;
+        }
+
+        connectToServer();
+    });
 }

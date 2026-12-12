@@ -17,6 +17,16 @@
 
             <h1>Welcome to Chat App</h1>
 
+            <!-- Protocol choice (Student 4): A = JSON text, B = compact binary.
+                 Users on A and B can chat with each other. -->
+            <label class="protocol-choice">
+                Protocol:
+                <select id="protocol-select">
+                    <option value="json">A: JSON (text)</option>
+                    <option value="binary">B: Binary (compact)</option>
+                </select>
+            </label>
+
             <!-- Login Form -->
             <form id="login-form">
                 <h2>Login</h2>
@@ -72,6 +82,7 @@
             <h2>Chat App</h2>
             <div>
                 <span id="current-username"></span>
+                <span id="current-protocol" class="protocol-badge"></span>
                 <button id="logout-button">Logout</button>
             </div>
         </header>
@@ -126,6 +137,7 @@
     </section>
 
 
+    <script src="binary-protocol.js"></script>
     <script src="app.js"></script>
 
 </body>

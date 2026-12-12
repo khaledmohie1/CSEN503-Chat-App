@@ -4,7 +4,6 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
 
@@ -13,8 +12,13 @@ import org.java_websocket.exceptions.WebsocketNotConnectedException;
 import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.server.WebSocketServer;
 
+import chat.metrics.ServerMetrics;
+import chat.protocol.Protocol;
+import chat.protocol.ProtocolManager;
+
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -23,11 +27,29 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
+/**
+ * The chat server: one WebSocket server (port 3001) that speaks both application-layer protocols.
+ *
+ * <h2>Two protocols, one chat (Student 4)</h2>
+ * <ul>
+ *   <li>Each connection chooses its protocol when it connects:
+ *       ws://laptop:3001/?protocol=json (Protocol A, default) or ?protocol=binary (Protocol B).</li>
+ *   <li>Incoming frames are decoded by their frame type: text frame = JSON, binary frame = Protocol B.
+ *       Both become the same JsonObject, so all the chat logic below is shared.</li>
+ *   <li>Outgoing messages are encoded in the RECEIVER's protocol (see {@link #send}).
+ *       So a Protocol A user and a Protocol B user can chat in both directions.</li>
+ *   <li>Everyone is in the same online list, whatever their protocol.</li>
+ * </ul>
+ *
+ * Threads: the library calls onMessage/onClose from several threads; every handler runs inside
+ * synchronized(lock), so only one message is processed at a time.
+ */
 public final class ChatServer extends WebSocketServer {
 
-    private static final int MAX_MESSAGE_CHARS = 16 * 1024;
+    private static final int MAX_MESSAGE_BYTES = 16 * 1024;
     private static final int MAX_TEXT_LENGTH = 2000;
 
     private static final Pattern USERNAME_PATTERN =
@@ -39,14 +61,20 @@ public final class ChatServer extends WebSocketServer {
     private final Store store;
     private final Gson gson = new Gson();
     private final Object lock = new Object();
+    private final ProtocolManager protocols = new ProtocolManager();
+    private final ServerMetrics metrics;
+
+    // connection -> the protocol it chose when connecting
+    private final Map<WebSocket, ProtocolType> protocolOf = new ConcurrentHashMap<>();
 
     // username -> open connections
     private final Map<String, Set<WebSocket>> online = new HashMap<>();
 
-    public ChatServer(int port, Store store) {
+    public ChatServer(int port, Store store, ServerMetrics metrics) {
         super(new InetSocketAddress("0.0.0.0", port));
 
         this.store = store;
+        this.metrics = metrics;
 
         setReuseAddr(true);
         setConnectionLostTimeout(HEARTBEAT_SECONDS);
@@ -63,8 +91,21 @@ public final class ChatServer extends WebSocketServer {
 
     @Override
     public void onOpen(WebSocket conn, ClientHandshake handshake) {
+        ProtocolType protocol = chosenProtocol(handshake.getResourceDescriptor());
+        protocolOf.put(conn, protocol);
+        metrics.connectionOpened(protocol);
+
         System.out.println("Connected: " + conn.getRemoteSocketAddress()
+                + " using " + protocol
                 + " (total sockets: " + getConnections().size() + ")");
+    }
+
+    /** Reads the protocol from the address the client connected to, e.g. "/?protocol=binary". */
+    private static ProtocolType chosenProtocol(String resource) {
+        if (resource != null && resource.toLowerCase().contains("protocol=binary")) {
+            return ProtocolType.BINARY;
+        }
+        return ProtocolType.JSON; // default: Protocol A
     }
 
     @Override
@@ -75,6 +116,7 @@ public final class ChatServer extends WebSocketServer {
             username = usernameOf(conn);
             removeSocket(conn);
         }
+        metrics.connectionClosed(protocolOf.remove(conn));
 
         System.out.println("Disconnected: "
                 + (username != null ? username : "(not logged in)")
@@ -92,57 +134,61 @@ public final class ChatServer extends WebSocketServer {
         }
     }
 
+    /** Binary frame: Protocol B. */
     @Override
     public void onMessage(WebSocket conn, ByteBuffer bytes) {
-        sendError(conn, "INVALID_MESSAGE",
-                "Binary frames are not supported", null);
+        byte[] data = new byte[bytes.remaining()];
+        bytes.get(data);
+        handleFrame(conn, ProtocolType.BINARY, data);
     }
 
+    /** Text frame: Protocol A (JSON). */
     @Override
     public void onMessage(WebSocket conn, String raw) {
-        synchronized (lock) {
-            try {
-                handleRawMessage(conn, raw);
-            } catch (Exception e) {
-                System.err.println("Error while handling message: " + e);
-
-                sendError(conn, "INVALID_MESSAGE",
-                        "Server could not process this message", null);
-            }
-        }
+        handleFrame(conn, ProtocolType.JSON, raw.getBytes(StandardCharsets.UTF_8));
     }
 
     // ------------------------------------------------------------
     // Incoming messages
     // ------------------------------------------------------------
 
-    private void handleRawMessage(WebSocket conn, String raw) {
+    /**
+     * Decodes one frame with the protocol of its frame type, then handles it.
+     * Bad input of any kind gets an error reply and never crashes the server.
+     */
+    private void handleFrame(WebSocket conn, ProtocolType frameProtocol, byte[] data) {
+        metrics.recordMessageReceived(frameProtocol, data.length);
 
-        if (raw.length() > MAX_MESSAGE_CHARS) {
-            sendError(conn, "INVALID_MESSAGE",
-                    "Message too large", null);
-            return;
-        }
+        synchronized (lock) {
+            try {
+                if (data.length > MAX_MESSAGE_BYTES) {
+                    sendError(conn, "INVALID_MESSAGE", "Message too large", null);
+                    return;
+                }
 
-        JsonObject msg;
+                JsonObject msg;
+                try {
+                    msg = protocols.get(frameProtocol).decode(data);
+                } catch (JsonSyntaxException e) {
+                    sendError(conn, "INVALID_JSON", "Message is not valid JSON", null);
+                    return;
+                } catch (IllegalArgumentException e) {
+                    sendError(conn, "INVALID_MESSAGE", e.getMessage(), null);
+                    return;
+                }
 
-        try {
-            JsonElement parsed = JsonParser.parseString(raw);
+                handleMessage(conn, msg);
 
-            if (!parsed.isJsonObject()) {
-                sendError(conn, "INVALID_MESSAGE",
-                        "Message must be a JSON object with a \"type\" field",
-                        null);
-                return;
+            } catch (Exception e) {
+                // Last safety net: a bug in one handler must not take the server down.
+                System.err.println("Error while handling message: " + e);
+                sendError(conn, "INVALID_MESSAGE", "Server could not process this message", null);
             }
-
-            msg = parsed.getAsJsonObject();
-
-        } catch (JsonSyntaxException e) {
-            sendError(conn, "INVALID_JSON",
-                    "Message is not valid JSON", null);
-            return;
         }
+    }
+
+    /** Handles one decoded message. The same code runs for both protocols. */
+    private void handleMessage(WebSocket conn, JsonObject msg) {
 
         String type = getString(msg, "type");
 
@@ -618,17 +664,31 @@ public final class ChatServer extends WebSocketServer {
         return online.getOrDefault(username, Set.of());
     }
 
+    /**
+     * Sends one message, encoded in the RECEIVER's protocol: a text frame for Protocol A (JSON),
+     * a binary frame for Protocol B. This is what lets A and B users talk to each other.
+     */
     private void send(WebSocket conn, Object message) {
 
         if (!conn.isOpen()) {
             return;
         }
 
+        ProtocolType protocol = protocolOf.getOrDefault(conn, ProtocolType.JSON);
+        Protocol encoder = protocols.get(protocol);
+        byte[] data = encoder.encode(gson.toJsonTree(message).getAsJsonObject());
+
         try {
-            conn.send(gson.toJson(message));
+            if (protocol == ProtocolType.BINARY) {
+                conn.send(data);
+            } else {
+                conn.send(new String(data, StandardCharsets.UTF_8));
+            }
+            metrics.recordMessageSent(protocol, data.length);
 
         } catch (WebsocketNotConnectedException e) {
-            // Connection closed between checking and sending.
+            // Connection closed between checking and sending; onClose will clean it up.
+            metrics.recordFailedDelivery();
         }
     }
 
