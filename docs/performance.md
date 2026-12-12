@@ -107,12 +107,4 @@ Raw data: `docs/perf-results.csv`.
 - Even with 20 pairs (40 users) sending continuously, latency stays under 6 ms.
 - The first A row (1 pair) is slower because it ran first, before Java had optimised the code.
 
-### 4. Network: phone near vs far from the hotspot (dev console latency button)
-| Position | Protocol | Average latency (ms) | Max (ms) |
-|---|---|---|---|
-| Near | A | | |
-| Far | A | | |
-| Near | B | | |
-| Far | B | | |
-
 Note: the laptop's own numbers depend on its hardware; run all tests on the same laptop so they are comparable.
