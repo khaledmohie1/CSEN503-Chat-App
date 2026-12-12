@@ -7,9 +7,9 @@ permanent storage, offline sync, two application-layer protocols that interopera
 | Member | Main responsibility |
 |---|---|
 | Student 1: Khaled Mohie | Network setup, message protocol, WebSocket server (acks, duplicates, heartbeat) |
-| Student 2: ahmed-53269 | Web client UI, group chat |
-| Student 3: martinjoseph929 | SQLite storage, accounts with bcrypt, offline sync, unit tests |
-| Student 4: Mohamed-ElAyoubi | Protocol B (binary), live metrics, performance tests |
+| Student 2: Ahmed Zainhom | Web client UI, group chat |
+| Student 3: Martin Joseph | SQLite storage, accounts with bcrypt, offline sync, unit tests |
+| Student 4: Mohamed Salah | Protocol B (binary), live metrics, performance tests |
 
 ## 1. Network and Link Layer
 - **One local network:** laptop and phones join the same Wi-Fi hotspot (802.11). We avoid campus Wi-Fi, which often
