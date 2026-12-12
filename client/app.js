@@ -13,6 +13,9 @@ const receivedMessageIds = new Set();
 const pendingMessages = new Map();
 const groupsById = new Map();
 
+// username -> true (online) / false (offline). Kept up to date by "presence" messages.
+const contacts = new Map();
+
 let lastSeq = 0;
 
 // Protocol A ("json") or Protocol B ("binary"), chosen on the login screen.
@@ -399,12 +402,30 @@ function setupAuthenticationForms() {
    10. Display contacts
 ===================================== */
 
+// Called once at login with the full user list from auth_ok.
 function renderContacts(users) {
+
+    contacts.clear();
+
+    users.forEach(function (user) {
+        contacts.set(user.username, user.online);
+    });
+
+    drawContacts();
+
+}
+
+// Draws the contact list from the contacts map (also after every presence update).
+function drawContacts() {
 
     const contactsList =
         document.getElementById("contacts-list");
 
     contactsList.replaceChildren();
+
+    const users = [...contacts.keys()].sort().map(function (username) {
+        return { username: username, online: contacts.get(username) };
+    });
 
     users.forEach(function (user) {
 
@@ -597,6 +618,16 @@ function updateContactPresence(message) {
         message.username,
         message.online ? "is online" : "is offline"
     );
+
+    // Ignore our own presence (we never list ourselves).
+    if (message.username === currentUser) {
+        return;
+    }
+
+    // Updates the label, and also adds users who registered after we logged in.
+    contacts.set(message.username, message.online);
+
+    drawContacts();
 
 }
 
