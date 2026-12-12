@@ -1,0 +1,53 @@
+time,label,protocol,metric,average,median,p95,min,max
+2026-12-12 14:58,sqlite,JSON,latency send->ack (ms),0.78,0.69,1.33,0.36,7.84
+2026-12-12 14:58,sqlite,JSON,latency send->delivered (ms),0.81,0.69,1.42,0.39,7.86
+2026-12-12 14:58,sqlite,JSON,chat frame size sent (bytes),139.45,,,,
+2026-12-12 14:58,sqlite,JSON,chat frame size delivered (bytes),199.11,,,,
+2026-12-12 14:58,sqlite,JSON,"throughput (msg/s, 1 pair)",3307.99,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 1 pairs, avg send->ack (ms)",1.68,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 1 pairs, total msg/s",526.08,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 5 pairs, avg send->ack (ms)",3.63,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 5 pairs, total msg/s",1269.11,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 10 pairs, avg send->ack (ms)",3.49,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 10 pairs, total msg/s",2666.41,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 20 pairs, avg send->ack (ms)",5.58,,,,
+2026-12-12 14:58,sqlite,JSON,"scalability: 20 pairs, total msg/s",3080.29,,,,
+2026-12-12 14:58,sqlite,BINARY,latency send->ack (ms),0.53,0.39,0.97,0.20,10.42
+2026-12-12 14:58,sqlite,BINARY,latency send->delivered (ms),0.52,0.36,1.06,0.20,10.45
+2026-12-12 14:58,sqlite,BINARY,chat frame size sent (bytes),110.45,,,,
+2026-12-12 14:58,sqlite,BINARY,chat frame size delivered (bytes),148.45,,,,
+2026-12-12 14:58,sqlite,BINARY,"throughput (msg/s, 1 pair)",3715.14,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 1 pairs, avg send->ack (ms)",0.25,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 1 pairs, total msg/s",3585.39,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 5 pairs, avg send->ack (ms)",1.46,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 5 pairs, total msg/s",3295.61,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 10 pairs, avg send->ack (ms)",2.66,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 10 pairs, total msg/s",3388.87,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 20 pairs, avg send->ack (ms)",4.88,,,,
+2026-12-12 14:58,sqlite,BINARY,"scalability: 20 pairs, total msg/s",3430.35,,,,
+2026-12-12 14:59,memory,JSON,latency send->ack (ms),0.44,0.43,0.70,0.16,1.42
+2026-12-12 14:59,memory,JSON,latency send->delivered (ms),0.47,0.46,0.80,0.18,1.76
+2026-12-12 14:59,memory,JSON,chat frame size sent (bytes),139.45,,,,
+2026-12-12 14:59,memory,JSON,chat frame size delivered (bytes),199.11,,,,
+2026-12-12 14:59,memory,JSON,"throughput (msg/s, 1 pair)",15284.51,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 1 pairs, avg send->ack (ms)",0.46,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 1 pairs, total msg/s",1746.47,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 5 pairs, avg send->ack (ms)",0.61,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 5 pairs, total msg/s",6831.24,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 10 pairs, avg send->ack (ms)",0.79,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 10 pairs, total msg/s",10968.59,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 20 pairs, avg send->ack (ms)",1.54,,,,
+2026-12-12 14:59,memory,JSON,"scalability: 20 pairs, total msg/s",10844.34,,,,
+2026-12-12 14:59,memory,BINARY,latency send->ack (ms),0.32,0.30,0.47,0.20,0.82
+2026-12-12 14:59,memory,BINARY,latency send->delivered (ms),0.30,0.28,0.47,0.16,0.82
+2026-12-12 14:59,memory,BINARY,chat frame size sent (bytes),110.45,,,,
+2026-12-12 14:59,memory,BINARY,chat frame size delivered (bytes),148.45,,,,
+2026-12-12 14:59,memory,BINARY,"throughput (msg/s, 1 pair)",28230.96,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 1 pairs, avg send->ack (ms)",0.28,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 1 pairs, total msg/s",3098.66,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 5 pairs, avg send->ack (ms)",0.33,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 5 pairs, total msg/s",12967.48,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 10 pairs, avg send->ack (ms)",0.40,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 10 pairs, total msg/s",20451.24,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 20 pairs, avg send->ack (ms)",0.89,,,,
+2026-12-12 14:59,memory,BINARY,"scalability: 20 pairs, total msg/s",18288.62,,,,

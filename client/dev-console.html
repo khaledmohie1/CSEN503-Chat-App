@@ -31,6 +31,7 @@
   <input id="text" placeholder="message text">
   <button id="send">Send chat</button>
   <button id="dup">Send same id again (duplicate test)</button>
+  <button id="latency">Latency test (20 messages)</button>
 
   <div id="log"></div>
 
@@ -46,6 +47,7 @@
     const $ = (id) => document.getElementById(id);
     let lastSeq = 0;
     let lastChat = null;
+    const ackWaiters = new Map(); // message id -> function called when its ack arrives
 
     function log(text, cls) {
       const line = document.createElement('div');
@@ -72,6 +74,10 @@
       const binary = typeof event.data !== 'string';
       const msg = binary ? BinaryProtocol.decode(event.data) : JSON.parse(event.data);
       const size = binary ? event.data.byteLength : new TextEncoder().encode(event.data).length;
+      if (msg.type === 'ack' && ackWaiters.has(msg.id)) {
+        ackWaiters.get(msg.id)(performance.now());
+        ackWaiters.delete(msg.id);
+      }
       if (msg.seq) lastSeq = Math.max(lastSeq, msg.seq);
       if (msg.type === 'history') msg.messages.forEach((m) => { lastSeq = Math.max(lastSeq, m.seq); });
       log('← ' + JSON.stringify(msg) + '  [' + size + ' bytes]', 'in');
@@ -85,6 +91,34 @@
       send(lastChat);
     };
     $('dup').onclick = () => lastChat ? send(lastChat) : log('Send a chat first', 'info');
+
+    // Round-trip latency from THIS device over the real network: time from sending a chat message
+    // until its ack comes back (measured on this device's clock only). Log in and fill "send to" first.
+    // Useful for the report, e.g. phone near the hotspot vs far away.
+    $('latency').onclick = async () => {
+      if (!$('to').value) return log('Fill in "send to" first', 'info');
+      const times = [];
+      for (let i = 0; i < 20; i++) {
+        const message = { type: 'chat', id: makeId(), to: $('to').value, text: 'latency test ' + (i + 1), sentAt: Date.now() };
+        const acked = new Promise((resolve, reject) => {
+          ackWaiters.set(message.id, resolve);
+          setTimeout(() => reject(new Error('no ack within 5 s')), 5000);
+        });
+        const start = performance.now();
+        send(message);
+        try {
+          times.push((await acked) - start);
+        } catch (error) {
+          ackWaiters.delete(message.id);
+          return log('Latency test stopped: ' + error.message, 'info');
+        }
+      }
+      times.sort((a, b) => a - b);
+      const average = times.reduce((sum, t) => sum + t, 0) / times.length;
+      log(`Latency (${protocol === 'binary' ? 'Protocol B' : 'Protocol A'}, 20 messages): ` +
+          `average ${average.toFixed(1)} ms, median ${times[10].toFixed(1)} ms, ` +
+          `min ${times[0].toFixed(1)} ms, max ${times[19].toFixed(1)} ms`, 'info');
+    };
   </script>
 </body>
 </html>

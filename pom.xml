@@ -81,6 +81,15 @@
         <configuration>
           <mainClass>chat.Main</mainClass>
         </configuration>
+        <executions>
+          <!-- mvn compile exec:java@perf "-Dexec.args=label=sqlite"  -> runs the performance tests -->
+          <execution>
+            <id>perf</id>
+            <configuration>
+              <mainClass>chat.perf.LoadTest</mainClass>
+            </configuration>
+          </execution>
+        </executions>
       </plugin>
       <!-- mvn package  -> target/chat-server.jar containing the code and all libraries -->
       <plugin>
