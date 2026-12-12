@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!--
+  client/stats.html (Student 4)
+  Live server statistics: open http://<laptop-ip>:3000/stats.html
+  Reads /api/stats every second. Protocol A and B are counted separately so they can be compared.
+-->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Server statistics</title>
+    <style>
+        body { font-family: system-ui, sans-serif; margin: 16px; color: #1f2937; }
+        h1 { font-size: 22px; color: #2563eb; }
+        .cards { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+        .card { background: #f3f4f6; border-radius: 10px; padding: 12px 16px; min-width: 140px; }
+        .card .label { font-size: 13px; color: #6b7280; }
+        .card .value { font-size: 26px; font-weight: 700; }
+        table { border-collapse: collapse; width: 100%; max-width: 620px; }
+        th, td { border-bottom: 1px solid #e5e7eb; padding: 8px; text-align: right; }
+        th:first-child, td:first-child { text-align: left; }
+        #status { font-size: 13px; color: #6b7280; }
+    </style>
+</head>
+<body>
+    <h1>Server statistics</h1>
+    <p id="status">Loading…</p>
+
+    <div class="cards">
+        <div class="card"><div class="label">Active connections</div><div class="value" id="activeConnections">–</div></div>
+        <div class="card"><div class="label">Messages / second</div><div class="value" id="messagesPerSecond">–</div></div>
+        <div class="card"><div class="label">Failed deliveries</div><div class="value" id="failedDeliveries">–</div></div>
+        <div class="card"><div class="label">Uptime (s)</div><div class="value" id="uptimeSeconds">–</div></div>
+    </div>
+
+    <h2>Protocol A vs Protocol B</h2>
+    <table>
+        <thead>
+            <tr><th></th><th>A: JSON</th><th>B: Binary</th></tr>
+        </thead>
+        <tbody id="protocol-rows"></tbody>
+    </table>
+
+    <script>
+        const ROWS = [
+            ["connections", "Connections"],
+            ["messagesReceived", "Messages received"],
+            ["messagesSent", "Messages sent"],
+            ["bytesReceived", "Bytes received"],
+            ["bytesSent", "Bytes sent"],
+            ["avgBytesPerMessage", "Average bytes per message"]
+        ];
+
+        function show(stats) {
+            ["activeConnections", "messagesPerSecond", "failedDeliveries", "uptimeSeconds"].forEach(function (key) {
+                document.getElementById(key).textContent = stats[key];
+            });
+
+            const body = document.getElementById("protocol-rows");
+            body.textContent = "";
+            ROWS.forEach(function (row) {
+                const tr = document.createElement("tr");
+                [row[1], stats.protocols.JSON[row[0]], stats.protocols.BINARY[row[0]]].forEach(function (value) {
+                    const td = document.createElement("td");
+                    td.textContent = value;
+                    tr.appendChild(td);
+                });
+                body.appendChild(tr);
+            });
+
+            document.getElementById("status").textContent = "Updated " + new Date().toLocaleTimeString();
+        }
+
+        function refresh() {
+            fetch("/api/stats", { cache: "no-store" })
+                .then(function (response) { return response.json(); })
+                .then(show)
+                .catch(function () {
+                    document.getElementById("status").textContent = "Server not reachable…";
+                });
+        }
+
+        refresh();
+        setInterval(refresh, 1000);
+    </script>
+</body>
+</html>

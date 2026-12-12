@@ -183,15 +183,51 @@ is already stored, so it only re-sends the ack. Omar never gets a duplicate.
 
 ---
 
-## 7. Protocol B (HTTP + Server-Sent Events)
+## 7. Protocol B (compact binary, Student 4)
 
-Protocol B uses **the same JSON messages** with a different transport, on the HTTP port (3000):
+Protocol B carries **the same messages** as Protocol A (every type and field above), written in a compact
+binary format instead of JSON text. It uses the same WebSocket server (port 3001).
 
-- **Client → server:** `POST /api/send` with one JSON message as the body. The response body is the reply (`ack`, `auth_ok`, `error`…).
-- **Server → client:** `GET /api/events` opens a Server-Sent Events stream. Each event's `data` is one JSON message.
-- The same rules apply: same `id`/`seq`, acks, resending and `lastSeq` sync.
+### Choosing a protocol
+- The client picks its protocol in the WebSocket address:
+  `ws://<laptop-ip>:3001/?protocol=json` (Protocol A, the default) or `?protocol=binary` (Protocol B).
+- Protocol A messages are **text frames**; Protocol B messages are **binary frames**.
 
-Details are documented by Student 4.
+### A and B users can chat with each other
+- The server decodes each incoming frame with the sender's protocol, so both become the same message.
+- It encodes each outgoing message with the **receiver's** protocol.
+- Everyone is in the same online list. Acks, `id`/`seq`, duplicates, groups, presence and offline sync
+  work exactly as in sections 2–6, whatever protocol each user chose.
+
+### Binary format (all numbers big-endian)
+```
+frame  = 0x42 ('B')  version (1)  object
+object = count (1 byte), then count x (key value)
+key    = field code (1 byte, table below)  |  0 followed by a string (any other field name)
+value  = tag (1 byte) + data:
+           0 null     1 string (2-byte length + UTF-8)   2 integer (8 bytes)   3 decimal (8 bytes)
+           4 true     5 false   6 list (2-byte count + values)   7 object
+```
+
+| Code | Field | Code | Field | Code | Field | Code | Field |
+|---|---|---|---|---|---|---|---|
+| 1 | `type` | 7 | `sentAt` | 13 | `name` | 19 | `code` |
+| 2 | `id` | 8 | `serverTime` | 14 | `members` | 20 | `message` |
+| 3 | `seq` | 9 | `groupId` | 15 | `users` | 21 | `refId` |
+| 4 | `from` | 10 | `username` | 16 | `groups` | 22 | `reason` |
+| 5 | `to` | 11 | `password` | 17 | `messages` | | |
+| 6 | `text` | 12 | `lastSeq` | 18 | `online` | | |
+
+**Why it is smaller:** field names become 1 byte, numbers are 8 raw bytes instead of up to 13 digits,
+and there are no quotes, commas or braces. Example: a delivered `chat` message is 149 bytes in JSON and
+96 bytes in Protocol B.
+
+The codes are defined in `BinaryProtocol.java` (server) and `client/binary-protocol.js` (browser); both must
+always match. A malformed binary frame gets an `INVALID_MESSAGE` error and never crashes the server.
+
+### Live statistics
+`http://<laptop-ip>:3000/stats.html` shows connections, messages per second and bytes, counted separately
+for Protocol A and B (data from `GET /api/stats`).
 
 ---
 
