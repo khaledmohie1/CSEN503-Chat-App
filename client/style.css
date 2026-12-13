@@ -165,9 +165,15 @@ button:disabled {
     border-top: 1px solid #ddd;
 }
 
-.message-form input {
+.message-form textarea {
     flex: 1;
     margin: 0;
+    padding: 12px;
+    border: 1px solid #ccc;
+    border-radius: 7px;
+    font-family: inherit;
+    font-size: 15px;
+    resize: none;
 }
 
 /* Mobile layout */

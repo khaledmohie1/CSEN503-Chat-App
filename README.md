@@ -19,8 +19,8 @@ permanent storage, offline sync, two application-layer protocols that interopera
 - **Listening on all interfaces:** both servers bind to `0.0.0.0`, not `localhost`, so other devices can connect.
 - **No hard-coded IP:** the page builds the server address from the address it was loaded from (`location.hostname`),
   so it keeps working when the laptop's IP changes.
-- **Firewall:** Java must be allowed through the Windows firewall; otherwise the phones' connections are silently
-  dropped (the page never loads).
+- **Firewall:** Java must be allowed through the laptop's firewall (Windows or macOS); otherwise the phones'
+  connections are silently dropped (the page never loads).
 
 ## 2. Transport Layer
 - **Two TCP ports, one Java program:** port **3000** is an HTTP server (Java's built-in `HttpServer`) that serves the
@@ -31,11 +31,13 @@ permanent storage, offline sync, two application-layer protocols that interopera
   so one user can be logged in on several devices.
 - **Thread safety:** the library calls us from several threads; every message is handled inside one lock, so the
   online list and the database stay consistent.
-- **Dead-connection detection (heartbeat):** the server pings each client every 10 s (browsers answer automatically).
-  A client silent for about 15 s is disconnected and shown as offline (e.g. phone locked or out of range).
+- **Dead-connection detection (heartbeat):** the server pings each client every 4 s (browsers answer automatically).
+  A client silent for about 6 s is disconnected and shown as offline (e.g. airplane mode), so the connection count
+  drops within about 10 s.
 - **Closed sockets:** a closing or failing connection is removed on its own; errors are logged, never thrown, so other
   clients are not affected. Bad input gets an `error` reply instead of crashing the server.
-- **Reconnection:** the client reconnects automatically after 2 s and logs in again, which also triggers offline sync.
+- **Reconnection:** the client reconnects automatically (after 2 s, when the network returns, or when the page is shown
+  again) and logs in again, which also triggers offline sync.
 
 ## 3. Application Layer: Two Protocols
 Both protocols carry **the same messages** (full specification in `docs/protocol.md`). Only the encoding differs.
@@ -67,11 +69,20 @@ integer, list, nested object, ...). Numbers take 8 raw bytes instead of up to 13
 Implemented twice with identical codes: `BinaryProtocol.java` (server) and `binary-protocol.js` (browser).
 Malformed frames get an `INVALID_MESSAGE` error.
 
+**Protocol A fields:** `type`, `id` (sender's unique id), `seq` (server order number), `from`/`to`, `groupId`, `text`,
+`sentAt`/`serverTime` (ms), `lastSeq` (sync point), `username`/`password`. Protocol B has the same fields.
+
 **A and B users chat with each other:** the server decodes each frame by its type (text = A, binary = B) into the same
 message, runs the same chat logic, and **encodes every outgoing message in the receiver's protocol**. Everyone is in
 one online list, so acks, duplicates, groups, presence and sync work identically across protocols.
 
 ## 4. Additional Features
+**How A and B differ**
+- **Frames:** A = text (UTF-8 JSON); B = binary (`0x42` header). The messages and rules (ids, acks, resend, `seq`) are the same.
+- **Size:** B uses 1-byte field codes and 8-byte numbers, so chat messages are 21-25% smaller.
+- **Readability:** A can be read and typed by hand (easy to debug); B needs the decoder.
+- **Speed:** B has less to write and parse (0.52 ms vs 0.81 ms average latency).
+
 **Feature 1: user registration and permanent storage (SQLite)**
 
 - Tables: `users`, `messages`, `chat_groups`, `group_members`. The database file survives server restarts.
@@ -80,6 +91,8 @@ one online list, so acks, duplicates, groups, presence and sync work identically
 - All queries use prepared statements (no SQL injection); WAL mode for faster, crash-safe writes.
 - Storage sits behind a `Store` interface (`SqliteStore`, or `MemoryStore` with `-Dstore=memory`), so the server code
   does not depend on the database. **14 JUnit tests** cover accounts, duplicates, ordering, restarts, concurrency, groups.
+- **Limits:** one connection, so writes happen one at a time (~3,000 msg/s); a power cut could lose the last few
+  messages; no deleting or editing; a new device gets the full history at once.
 
 **Feature 2: group chat**
 
@@ -88,6 +101,7 @@ one online list, so acks, duplicates, groups, presence and sync work identically
 - The create request has its own `id`, so a resent request never creates a second group.
 - `group_chat`: only members may send; the message is stored once and delivered to every member's online devices.
   Offline members receive it in `history` at their next login.
+- **Limits:** members are fixed at creation (no add, leave or rename); no group admin; group names are not unique.
 
 **Live metrics:** `http://<ip>:3000/stats.html` shows active connections, messages per second, failed deliveries,
 and messages and bytes per protocol (A vs B), refreshed every second.

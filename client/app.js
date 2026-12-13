@@ -122,6 +122,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     setupGroupCreation();
     setupLogout();
+    setupReconnectHooks();
 });
 
 
@@ -265,12 +266,7 @@ function handleMessageHistory(message) {
     // Sort every conversation by server sequence number.
     conversations.forEach(function (messages) {
 
-        messages.sort(function (a, b) {
-
-            return (Number(a.seq) || 0) -
-                   (Number(b.seq) || 0);
-
-        });
+        messages.sort(bySeq);
 
     });
 
@@ -662,6 +658,8 @@ function displayMessage(message, isMine) {
     messageElement.textContent =
         message.from + ": " + message.text;
 
+    messageElement.style.whiteSpace = "pre-wrap";     // keep line breaks and tabs exactly as typed
+    messageElement.style.overflowWrap = "anywhere";   // very long words wrap instead of overflowing
     messageElement.style.padding = "10px";
     messageElement.style.borderRadius = "8px";
     messageElement.style.maxWidth = "80%";
@@ -882,6 +880,20 @@ function setupMessageForm() {
 
     });
 
+    // Computer keyboards: Enter sends, Shift+Enter adds a new line.
+    // Phones: Enter adds a new line and the Send button sends.
+    const isPhone = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+
+    document.getElementById("message-input").addEventListener("keydown", function (event) {
+
+        if (event.key === "Enter" && !event.shiftKey && !isPhone) {
+
+            event.preventDefault();
+
+            messageForm.dispatchEvent(new Event("submit", { cancelable: true }));
+        }
+    });
+
 }
 
 
@@ -895,6 +907,19 @@ function handleAcknowledgment(message) {
         lastSeq,
         Number(message.seq) || 0
     );
+
+    // Give our own copy of the message its server seq, so the conversation keeps the real order
+    // (before this fix our own messages had no seq and were sorted above everything received).
+    conversations.forEach(function (list) {
+        list.forEach(function (m) {
+            if (m.id === message.id) {
+                m.seq = message.seq;
+                m.serverTime = message.serverTime;
+            }
+        });
+        list.sort(bySeq);
+    });
+    renderConversation();
 
     const pending = pendingMessages.get(message.id);
 
@@ -959,12 +984,7 @@ function handleIncomingChat(message) {
 
     conversations.get(key).push(message);
 
-    conversations.get(key).sort(function (a, b) {
-
-        return (Number(a.seq) || 0) -
-               (Number(b.seq) || 0);
-
-    });
+    conversations.get(key).sort(bySeq);
 
     if (
         selectedChat &&
@@ -1007,12 +1027,7 @@ function handleIncomingGroupChat(message) {
 
     conversations.get(key).push(message);
 
-    conversations.get(key).sort(function (a, b) {
-
-        return (Number(a.seq) || 0) -
-               (Number(b.seq) || 0);
-
-    });
+    conversations.get(key).sort(bySeq);
 
     if (
         selectedChat &&
@@ -1127,6 +1142,17 @@ function setupLogout() {
         receivedMessageIds.clear();
         pendingMessages.clear();
 
+        // A different user may log in next on this page: start from a clean state.
+        lastSeq = 0;
+        contacts.clear();
+        groupsById.clear();
+        document.getElementById("contacts-list").replaceChildren();
+        document.getElementById("groups-list").replaceChildren();
+        document.getElementById("messages-container").replaceChildren();
+        document.getElementById("conversation-title").textContent = "Select a contact or group";
+        document.getElementById("message-input").disabled = true;
+        document.getElementById("send-button").disabled = true;
+
         document.getElementById("chat-screen").hidden = true;
 document.getElementById("auth-screen").hidden = false;
     });
@@ -1204,5 +1230,55 @@ function setupProtocolChoice() {
         }
 
         connectToServer();
+    });
+}
+
+
+/* =====================================
+   Message order
+===================================== */
+
+// Orders messages by the server's seq number.
+// A message that has no seq yet (our own, not acknowledged yet) is the newest, so it goes last.
+function bySeq(a, b) {
+
+    const x = Number(a.seq) || Infinity;
+    const y = Number(b.seq) || Infinity;
+
+    return x === y ? 0 : (x < y ? -1 : 1);
+}
+
+
+/* =====================================
+   Reconnect after airplane mode, Wi-Fi changes or a locked screen
+===================================== */
+
+// Phones do not always tell the page that its connection died. When the network comes back
+// or the page becomes visible again, open a fresh connection. The login that follows sends
+// lastSeq, so the server replies with every message that was missed, and pending messages
+// are resent (the server ignores duplicates by id).
+function forceReconnect() {
+
+    if (socket) {
+        socket.onclose = null;   // we reconnect ourselves: do not start the retry timer as well
+        try { socket.close(); } catch (error) { /* already closed */ }
+        socket = null;
+    }
+
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+
+    connectToServer();
+}
+
+function setupReconnectHooks() {
+
+    window.addEventListener("online", forceReconnect);
+
+    document.addEventListener("visibilitychange", function () {
+
+        if (!document.hidden) {
+            forceReconnect();
+        }
     });
 }

@@ -116,14 +116,15 @@
                 </div>
 
                 <form id="message-form" class="message-form">
-                    <input
-                        type="text"
+                    <!-- textarea (not input) so a message can have several lines -->
+                    <textarea
                         id="message-input"
+                        rows="2"
                         placeholder="Write a message..."
                         maxlength="2000"
                         autocomplete="off"
                         disabled
-                    >
+                    ></textarea>
 
                     <button type="submit" id="send-button" disabled>
                         Send

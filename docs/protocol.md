@@ -13,8 +13,9 @@ Every member builds on it. **Changes go through Student 1** and must be updated 
 - **Encoding:** every message is one JSON object, sent as one WebSocket text frame.
 - **Framing:** handled by WebSocket. One frame = one message, so no extra delimiters are needed.
 - **Every message has a `type` field.** The other fields depend on the type.
-- **Connection health:** the server sends WebSocket-level ping frames every 10 seconds.
-  Browsers answer automatically. A client that has not answered for about 15 seconds is disconnected.
+- **Connection health:** the server sends WebSocket-level ping frames every 4 seconds.
+  Browsers answer automatically. A client that has not answered for about 6 seconds is disconnected,
+  so a cut-off phone leaves the online list within about 10 seconds.
   These pings are not JSON messages and need no client code.
 
 ---

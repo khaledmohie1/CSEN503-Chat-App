@@ -56,7 +56,10 @@ public final class ChatServer extends WebSocketServer {
             Pattern.compile("^[a-zA-Z0-9_]{3,20}$");
 
     private static final int MIN_PASSWORD_LENGTH = 6;
-    private static final int HEARTBEAT_SECONDS = 10;
+    // Heartbeat: the server pings every client every 4 s and disconnects one that has not answered
+    // for about 6 s, so a phone that is cut off (airplane mode) leaves the online list and the
+    // connection count within about 10 s. Browsers answer pings automatically.
+    private static final int HEARTBEAT_SECONDS = 4;
 
     private final Store store;
     private final Gson gson = new Gson();
